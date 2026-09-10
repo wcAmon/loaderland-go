@@ -1,0 +1,4 @@
+/dist/
+/out/
+/examples/hello/main.wasm
+*.test

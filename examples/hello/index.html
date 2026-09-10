@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="loader-release" content="__LOADER_RELEASE_ID__">
+  <title>Loader Go hello</title>
+</head>
+<body>
+  <main>
+    <h1>Loader Go hello</h1>
+    <form id="echo-form">
+      <label>Message <input id="message" name="message" value="Hello from the browser" required></label>
+      <button type="submit">Echo</button>
+    </form>
+    <output id="result" aria-live="polite"></output>
+  </main>
+  <script>
+    const release = document.querySelector('meta[name="loader-release"]').content;
+    const form = document.querySelector('#echo-form');
+    const result = document.querySelector('#result');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      result.textContent = 'Sending…';
+      const response = await fetch('/api/echo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Loader-Release': release
+        },
+        body: JSON.stringify({message: form.elements.message.value})
+      });
+      if (response.status === 409) {
+        result.textContent = 'A new release is active. Reload the page before sending again.';
+        return;
+      }
+      const body = await response.json();
+      result.textContent = body.message;
+    });
+  </script>
+</body>
+</html>
