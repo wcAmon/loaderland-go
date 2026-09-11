@@ -73,7 +73,7 @@ The HTML sends `X-Loader-Release` from its server-populated release meta value o
 
 ## Limitations
 
-This version has no router, database client, identity API, storage API, or Workspace API. Its production module uses only the Go standard library. The integration test module separately pins wazero to execute the real Wasm binary with a 64 MiB memory ceiling.
+This version has no router, direct database client, or Workspace API. Its production module uses only the Go standard library. The integration test module separately pins wazero to execute the real Wasm binary with a 64 MiB memory ceiling.
 
 Run both test modules with:
 
@@ -110,7 +110,15 @@ application, user or role identifiers.
 Collections and keys are nonempty UTF8 strings of at most 128 bytes, without
 C0 or DEL controls. Slash is ordinary data. Values are UTF8 JSON of at most
 16 KiB; duplicate decoded object names are rejected even inside nested values.
-`null` is a valid stored value. A batch has 1–16 distinct collection/key targets,
+`null` is a valid stored value. Returned `Record.Value` preserves the host's
+JSON wire bytes, which can exceed 16 KiB when the host escapes HTML characters
+or U+2028/U+2029. The SDK bounds that wire value at six times 16 KiB and checks
+that its smallest possible stored representation is at most 16 KiB; only the
+host can enforce the exact stored lexical size because literal and already
+escaped spellings can produce identical replies. The full reply remains
+bounded at 1 MiB. Re-submitting an expanded `Record.Value` to Batch is still
+subject to Batch's 16 KiB input limit; values and numbers are never silently
+normalized by the SDK. A batch has 1–16 distinct collection/key targets,
 an explicit `ExpectedVersion` on every mutation, and a full pre-normalization
 request limit of 64 KiB. Version zero means absent. Delete omits `Value` and
 requires a matching present version. Failed batches consume no versions; delete

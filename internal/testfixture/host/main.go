@@ -11,6 +11,7 @@ import (
 	"loader.land/sdk/storage"
 	"net/http"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -33,6 +34,24 @@ func exercise(mode string) error {
 	}
 	if e != nil || p.Authenticated || p.ID != "" || p.IsOwner {
 		return fmt.Errorf("anonymous: %+v %v", p, e)
+	}
+	if mode == "escaped" {
+		r, e := storage.Get("sdk", "escaped")
+		if e != nil {
+			return e
+		}
+		var value string
+		if json.Unmarshal(r.Value, &value) != nil || value != strings.Repeat("<", 3000) || len(r.Value) != 18002 {
+			return fmt.Errorf("escaped Get value: bytes=%d", len(r.Value))
+		}
+		page, e := storage.List("sdk", storage.ListOptions{})
+		if e != nil {
+			return e
+		}
+		if len(page.Records) != 1 || string(page.Records[0].Value) != string(r.Value) {
+			return fmt.Errorf("escaped List differs")
+		}
+		return nil
 	}
 	if mode == "limit" {
 		for i := 1; i < 16; i++ {

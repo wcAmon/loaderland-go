@@ -83,12 +83,49 @@ func record(b []byte) (Record, error) {
 		return Record{}, e
 	}
 	var r Record
-	if hostcall.Decode(o["key"], &r.Key) != nil || !hostcall.ValidName(r.Key, false) || hostcall.Decode(o["version"], &r.Version) != nil || r.Version <= 0 || len(o["value"]) > hostcall.MaxValue {
+	if hostcall.Decode(o["key"], &r.Key) != nil || !hostcall.ValidName(r.Key, false) || hostcall.Decode(o["version"], &r.Version) != nil || r.Version <= 0 || !validRecordValueSize(o["value"]) {
 		return Record{}, loader.ErrInvalidABI
 	}
 	r.Value = o["value"]
 	return r, nil
 }
+
+// validRecordValueSize requires a validated JSON value. Go's host encoder
+// expands literal <, >, &, U+2028 and U+2029 inside strings (including keys).
+// Already escaped spellings have the same wire form, so the original stored
+// lexical size is unknowable. Bound the smallest possible original instead;
+// the host remains authoritative for the exact stored-byte quota. Preserve the
+// returned wire bytes, all other escapes and number spellings unchanged.
+func validRecordValueSize(value []byte) bool {
+	if len(value) > 6*hostcall.MaxValue {
+		return false
+	}
+	possibleSize := len(value)
+	inString := false
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '"':
+			inString = !inString
+		case '\\':
+			if !inString {
+				continue
+			}
+			if i+6 <= len(value) {
+				switch string(value[i : i+6]) {
+				case `\u003c`, `\u003e`, `\u0026`:
+					possibleSize -= 5
+				case `\u2028`, `\u2029`:
+					possibleSize -= 3
+				}
+			}
+			// Skip the escaped byte even for a non-discounted escape. In particular,
+			// a literal backslash followed by u003c must never receive a discount.
+			i++
+		}
+	}
+	return possibleSize <= hostcall.MaxValue
+}
+
 func validCursor(s string) bool {
 	if len(s) > 4096 {
 		return false
