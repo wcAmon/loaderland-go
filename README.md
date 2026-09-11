@@ -82,3 +82,58 @@ go vet ./...
 go test ./...
 (cd integration && go test ./...)
 ```
+
+## Identity and storage (P2 hosts)
+
+`loader.land/sdk/identity` and `loader.land/sdk/storage` use the synchronous
+`loader_v1.call` host import when built with `GOOS=wasip1 GOARCH=wasm` on Go 1.25
+or later. Existing root `Serve`, `JSON` and `DecodeJSON` APIs are unchanged.
+These packages require a P2-enabled host and the release's corresponding
+`identity.read`, `storage.read`, or `storage.write` capability plus a current
+owner grant. On native builds they return `loader.ErrHostUnavailable`.
+
+```go
+principal, err := identity.Current()
+record, err := storage.Get("events", "main")
+page, err := storage.List("events", storage.ListOptions{Limit: 20})
+result, err := storage.Batch(storage.Mutation{
+    Kind: storage.Put, Collection: "events", Key: "main",
+    Value: json.RawMessage(`{"remaining":1}`), ExpectedVersion: record.Version,
+})
+```
+
+`Principal.ID` is opaque and app-local. Authorized anonymous identity succeeds
+with `Authenticated=false`, empty ID and `IsOwner=false`; missing identity
+capability is an error. Authority comes from the host, with no caller-supplied
+application, user or role identifiers.
+
+Collections and keys are nonempty UTF8 strings of at most 128 bytes, without
+C0 or DEL controls. Slash is ordinary data. Values are UTF8 JSON of at most
+16 KiB; duplicate decoded object names are rejected even inside nested values.
+`null` is a valid stored value. A batch has 1–16 distinct collection/key targets,
+an explicit `ExpectedVersion` on every mutation, and a full pre-normalization
+request limit of 64 KiB. Version zero means absent. Delete omits `Value` and
+requires a matching present version. Failed batches consume no versions; delete
+and recreate continue the monotonically increasing app version sequence.
+
+List's zero `Limit` defaults to 20; 1–100 is accepted and other values return a
+local `HostError` with code `invalid_request`. Pagination uses UTF8 byte key order
+without Unicode normalization. Pass `NextCursor` unchanged with the same
+collection and prefix. Pages are best-effort keyset reads across concurrent
+writes, not a snapshot spanning calls.
+
+Use `errors.Is` with `loader.ErrCapabilityDenied`, `ErrNotFound`, `ErrConflict`,
+`ErrQuotaExceeded`, `ErrHostCallLimit`, and `ErrDeadline`. Domain codes
+`invalid_request`, `unauthenticated`, `internal`, and future unknown codes remain
+`*loader.HostError`; inspect their `Code` with `errors.As`. Malformed host
+protocols, negative ABI returns and invalid response lengths return
+`ErrInvalidABI`. The SDK never retries or starts a goroutine for a host call.
+The host enforces 16 calls per execution and its original execution deadline,
+including time spent waiting for host operations. GET and HEAD cannot write.
+After a lost execution, use an authoritative read to reconcile uncertain effects.
+
+The SDK's production dependency graph remains standard-library-only. The
+separate `integration` module compiles a public-API fixture, checks the exact
+`loader_v1.call(i32,i32,i32,i32)->i32` import, and executes the actual imported
+function with bounded Wasm memory. Platform native staging additionally executes
+that same fixture against the isolated worker and real identity/storage service.
