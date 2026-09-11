@@ -2,7 +2,7 @@
 
 This repository contains the small Go SDK and executable example for loader.land Wasm applications. The root module is `loader.land/sdk`, and its package name is `loader`.
 
-The SDK is alpha. The loader.land Wasm application runtime is still behind its platform feature gate; publishing this module does not announce P1 runtime availability. Static sites remain the currently available application format.
+The SDK is alpha. Runtime availability is controlled independently by the platform: applications require APPS_ENABLED, and identity/storage require P2_ENABLED, matching release declarations and live owner grants. Publishing this module does not enable those platform flags. Check the target platform before deploying; Workspace APIs are not available.
 
 ## Requirements
 
@@ -11,10 +11,10 @@ The SDK is alpha. The loader.land Wasm application runtime is still behind its p
 
 The release fixture is built with Go 1.27.1. CI also tests the latest Go 1.25.x and 1.27.x patch releases.
 
-After `v0.1.0-alpha.1` is published, install that fixed version:
+For the reviewed `v0.1.0-alpha.3` release, install that fixed version once it is published:
 
 ```sh
-go get loader.land/sdk@v0.1.0-alpha.1
+go get loader.land/sdk@v0.1.0-alpha.3
 ```
 
 Do not use `@latest` for an alpha application build.

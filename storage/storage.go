@@ -195,15 +195,15 @@ func batch(call hostcall.Caller, mutations ...Mutation) (BatchResult, error) {
 		default:
 			return BatchResult{}, hostcall.InvalidRequest()
 		}
-		// json.Marshal compacts RawMessage. Account the original bytes first so
+		// Encoding compacts RawMessage. Account the original bytes first so
 		// whitespace cannot circumvent the full pre-normalization request bound.
-		encoded, e := json.Marshal(m)
+		encoded, e := hostcall.EncodeRequest(m)
 		if e != nil {
 			return BatchResult{}, hostcall.InvalidRequest()
 		}
 		var compact []byte
 		if m.Kind == Put {
-			compact, _ = json.Marshal(m.Value)
+			compact, _ = hostcall.EncodeRequest(m.Value)
 		}
 		rawSize += len(encoded) + len(m.Value) - len(compact)
 	}

@@ -20,7 +20,7 @@ func InvalidRequest() error {
 }
 func Call(op string, payload any) (json.RawMessage, error) { return callWith(invoke, op, payload) }
 func callWith(invoke func([]byte, []byte) (int32, error), op string, payload any) (json.RawMessage, error) {
-	request, err := json.Marshal(struct {
+	request, err := EncodeRequest(struct {
 		Op      string `json:"op"`
 		Payload any    `json:"payload"`
 	}{op, payload})

@@ -97,3 +97,48 @@ func TestResponseBoundAndStrictErrorFields(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteRequestPreservesRawJSON(t *testing.T) {
+	values := []string{`"` + strings.Repeat("<>&", 1000) + `"`, ` {"<\u003e&  ":{"\\u2028":"  ","number":1.2300e+02}} `, `"` + strings.Repeat("<", MaxValue-2) + `"`}
+	for _, value := range values {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		_, err := callWith(func(request, response []byte) (int32, error) {
+			calls++
+			want := `{"op":"storage.batch","payload":{"value":` + compact.String() + `}}`
+			if string(request) != want {
+				t.Fatalf("value spelling changed: input=%d request=%d want=%d", len(value), len(request), len(want))
+			}
+			return int32(copy(response, `{"ok":true,"value":{},"error":null}`)), nil
+		}, "storage.batch", struct {
+			Value json.RawMessage `json:"value"`
+		}{json.RawMessage(value)})
+		if err != nil || calls != 1 {
+			t.Fatal(err, calls)
+		}
+	}
+}
+
+func TestRequestExactBoundaryWithoutEncoderNewline(t *testing.T) {
+	const envelope = `{"op":"x","payload":""}`
+	for _, extra := range []int{0, 1} {
+		payload := json.RawMessage(`"` + strings.Repeat("<", MaxRequest-len(envelope)+extra) + `"`)
+		calls := 0
+		_, err := callWith(func(request, response []byte) (int32, error) {
+			calls++
+			if len(request) != MaxRequest || request[len(request)-1] == '\n' {
+				t.Fatal(len(request))
+			}
+			return int32(copy(response, `{"ok":true,"value":{},"error":null}`)), nil
+		}, "x", payload)
+		if extra == 0 && (err != nil || calls != 1) {
+			t.Fatal(err, calls)
+		}
+		if extra == 1 && (err == nil || calls != 0) {
+			t.Fatal(err, calls)
+		}
+	}
+}

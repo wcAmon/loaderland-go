@@ -54,6 +54,9 @@ func TestSDKHostImport(t *testing.T) {
 	t.Log("loader_v1.call(i32,i32,i32,i32)->i32")
 	calls := 0
 	escapedMode := false
+	writeMode := false
+	writeCalls := 0
+	written := map[string]map[string]any{}
 	_, e = rt.NewHostModuleBuilder("loader_v1").NewFunctionBuilder().WithFunc(func(ctx context.Context, m api.Module, rp, rl, sp, sc uint32) int32 {
 		calls++
 		if rl == 0 || rl > 65536 || sc != 1048576 {
@@ -64,7 +67,60 @@ func TestSDKHostImport(t *testing.T) {
 			t.Fatalf("request: %q", request)
 		}
 		reply := []byte(`{"ok":false,"value":null,"error":{"code":"capability_denied","message":"Denied"}}`)
-		if escapedMode {
+		if writeMode {
+			writeCalls++
+			var envelope struct {
+				Op      string          `json:"op"`
+				Payload json.RawMessage `json:"payload"`
+			}
+			if json.Unmarshal(request, &envelope) != nil {
+				t.Fatal("invalid emitted request")
+			}
+			var value any
+			if writeCalls > 16 {
+				reply = []byte(`{"ok":false,"value":null,"error":{"code":"call_limit","message":"Host call limit exceeded"}}`)
+			} else {
+				switch envelope.Op {
+				case "identity.current":
+					value = map[string]any{"authenticated": false, "id": "", "is_owner": false}
+				case "storage.batch":
+					var payload struct {
+						Mutations []struct {
+							Collection, Key string
+							Value           json.RawMessage
+							ExpectedVersion int64 `json:"expected_version"`
+						}
+					}
+					if json.Unmarshal(envelope.Payload, &payload) != nil || len(payload.Mutations) != 3 || len(written) != 0 {
+						t.Fatal("unexpected public Batch calls")
+					}
+					expected := []string{`"` + strings.Repeat("<>&", 1000) + `"`, `{"<\u003e&  ":{"\\u2028":"  ","number":1.2300e+02}}`, `"` + strings.Repeat("<", 16382) + `"`}
+					results := []any{}
+					for i, m := range payload.Mutations {
+						if string(m.Value) != expected[i] || m.ExpectedVersion != 0 || m.Collection != "write" {
+							t.Fatalf("emitted value bytes=%d want=%d", len(m.Value), len(expected[i]))
+						}
+						written[m.Key] = map[string]any{"key": m.Key, "value": m.Value, "version": i + 1}
+						results = append(results, map[string]any{"collection": m.Collection, "key": m.Key, "version": i + 1})
+					}
+					value = map[string]any{"results": results}
+				case "storage.get":
+					var payload struct{ Collection, Key string }
+					if json.Unmarshal(envelope.Payload, &payload) != nil || payload.Collection != "write" || written[payload.Key] == nil {
+						t.Fatal("unexpected Get")
+					}
+					value = written[payload.Key]
+				case "storage.list":
+					value = map[string]any{"records": []any{written["html"], written["maximum"], written["nested"]}, "next_cursor": ""}
+				default:
+					t.Fatal("unexpected write import operation", envelope.Op)
+				}
+				reply, e = json.Marshal(map[string]any{"ok": true, "value": value, "error": nil})
+				if e != nil {
+					t.Fatal(e)
+				}
+			}
+		} else if escapedMode {
 			var value any
 			record := map[string]any{"key": "escaped", "value": json.RawMessage(`"` + strings.Repeat("<", 3000) + `"`), "version": 1}
 			switch string(request) {
@@ -105,5 +161,11 @@ func TestSDKHostImport(t *testing.T) {
 		t.Fatal(response, calls)
 	}
 	t.Log("host-escaped 3002-byte stored value (18002 wire bytes) passed public Get and List")
+	writeMode = true
+	response = runCGI(t, ctx, rt, compiled, "POST", "mode=write-json", "", "")
+	if response.status != 200 || writeCalls != 17 || calls != 21 || len(written) != 3 {
+		t.Fatal(response, writeCalls, calls, len(written))
+	}
+	t.Log("public Batch preserves HTML/nested names/line separators/number spellings/exact16KiB; invalid writes consume no imported calls; exact17th call rejected")
 
 }

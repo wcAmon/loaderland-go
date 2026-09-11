@@ -237,3 +237,46 @@ func TestRecordEscapingPreimageAmbiguity(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPublicBatchHTMLWriteDomain(t *testing.T) {
+	var ms []Mutation
+	for i := 0; i < 3; i++ {
+		ms = append(ms, Mutation{Kind: Put, Collection: "html", Key: string(rune('a' + i)), Value: json.RawMessage(`"` + strings.Repeat("<", 16382) + `"`)})
+	}
+	// Native public Batch reaching the immutable native unavailable stub proves
+	// both local preflight and the actual serializer accepted the valid request.
+	if _, err := Batch(ms...); !errors.Is(err, loader.ErrHostUnavailable) {
+		t.Fatal(err)
+	}
+	ms = append(ms, Mutation{Kind: Put, Collection: "html", Key: "d", Value: ms[0].Value})
+	if _, err := Batch(ms...); err == nil || errors.Is(err, loader.ErrHostUnavailable) {
+		t.Fatal("full request was not rejected locally", err)
+	}
+}
+
+func TestPublicBatchExactOriginalRequestBoundary(t *testing.T) {
+	const envelope = `{"op":"storage.batch","payload":{"mutations":[]}}`
+	const mutationWithoutValue = `{"kind":"put","collection":"a","key":"a","value":,"expected_version":0}`
+	budget := 65536 - len(envelope) - 4*len(mutationWithoutValue) - 3
+	for _, whitespace := range []bool{false, true} {
+		ms := make([]Mutation, 4)
+		for i := range ms {
+			size := 16384
+			if i == 3 {
+				size = budget - 3*16384
+			}
+			value := `"` + strings.Repeat("<", size-2) + `"`
+			if whitespace {
+				value = strings.Repeat(" ", size-4) + `null`
+			}
+			ms[i] = Mutation{Kind: Put, Collection: "a", Key: string(rune('a' + i)), Value: json.RawMessage(value)}
+		}
+		if _, err := Batch(ms...); !errors.Is(err, loader.ErrHostUnavailable) {
+			t.Fatal("exact original64KiB request refused", whitespace, err)
+		}
+		ms[3].Value = append(ms[3].Value, ' ')
+		if _, err := Batch(ms...); err == nil || errors.Is(err, loader.ErrHostUnavailable) {
+			t.Fatal("original64KiB+1 request reached host", whitespace, err)
+		}
+	}
+}
