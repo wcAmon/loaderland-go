@@ -11,10 +11,10 @@ The SDK is alpha. Runtime availability is controlled independently by the platfo
 
 The release fixture is built with Go 1.27.1. CI also tests the latest Go 1.25.x and 1.27.x patch releases.
 
-For the reviewed `v0.1.0-alpha.3` release, install that fixed version once it is published:
+Install the fixed `v0.1.0-alpha.4` release:
 
 ```sh
-go get loader.land/sdk@v0.1.0-alpha.3
+go get loader.land/sdk@v0.1.0-alpha.4
 ```
 
 Do not use `@latest` for an alpha application build.
@@ -106,6 +106,19 @@ result, err := storage.Batch(storage.Mutation{
 with `Authenticated=false`, empty ID and `IsOwner=false`; missing identity
 capability is an error. Authority comes from the host, with no caller-supplied
 application, user or role identifiers.
+
+`identity.Full()` (alpha.4) returns a `Context`: the same `Principal` plus
+`ActorKind`, `MemberID`, `ProjectID` and `SiteID`. `ProjectID` is the owner's
+account space, the same for every site of the account, so key per-site data by
+`SiteID`. On a member session `ActorKind` is `"member"` and `MemberID` is set.
+Fields the platform does not send are empty, and fields this SDK does not know
+are ignored. It sends `{"full":true}`, which needs a platform that understands
+it; `identity.Current()` still sends `{}` and accepts exactly three fields.
+
+```go
+ctx, err := identity.Full()
+key := ctx.SiteID + "/" + ctx.ID
+```
 
 Collections and keys are nonempty UTF8 strings of at most 128 bytes, without
 C0 or DEL controls. Slash is ordinary data. Values are UTF8 JSON of at most
